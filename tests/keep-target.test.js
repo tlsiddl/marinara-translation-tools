@@ -66,8 +66,10 @@ check("Korean lost entirely is missing (retried)", seal.unsealKept("그는 곧�
     }
   }
   check("particle table: final consonant yes / no / ㄹ × 14 particles", bad.length === 0, bad.slice(0, 4).join(" | "));
-  const wrapped = [["*⟦2⟧*이라는", "*도*라는"], ["\"⟦2⟧\"이라고", "\"도\"라고"], ["(⟦2⟧)을", "(도)를"], ["「⟦2⟧」은", "「도」는"], ["<i>⟦2⟧</i>이", "<i>도</i>가"]];
+  const wrapped = [["*⟦2⟧*이라는", "*도*라는"], ["\"⟦2⟧\"이라고", "\"도\"라고"], ["(⟦2⟧)을", "(도)를"], ["「⟦2⟧」은", "「도」는"], ["<i>⟦2⟧</i>이", "<i>도</i>가"], ["<x1>⟦2⟧</x1>이라는", "<x1>도</x1>라는"]];
   check("particle after closing * / quotes / brackets / tags (emphasis kept)", wrapped.every(([got, want]) => seal.unsealKept(got, one("도")).text === want), wrapped.map(([got]) => seal.unsealKept(got, one("도")).text).join(" "));
+  const literal = [["도", "옛말은 도이었는데", "옛말은 도였는데"], ["서나", "서나이라고 했다", "서나라고 했다"], ["하늘", "하늘라고 불렀고 하늘는", "하늘이라고 불렀고 하늘은"], ["도", "포도이라는 도시가", "포도이라는 도시가"]];
+  check("kept word written out instead of its placeholder (not glued to other Hangul)", literal.every(([w, got, want]) => seal.unsealKept(got, one(w)).text === want), literal.map(([w, got]) => seal.unsealKept(got, one(w)).text).join(" | "));
   check("not touched: code placeholder, longer word, 야, spaced", seal.unsealKept("⟦1⟧이라고 ⟦2⟧가지고 ⟦2⟧야 ⟦2⟧ 이라는", one("도")).text === "`x`이라고 도가지고 도야 도 이라는");
 }
 const en = seal.sealKeepTarget("박 반장이 `4711`을 보냈다.", "English");

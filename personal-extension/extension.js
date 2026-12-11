@@ -2901,7 +2901,9 @@ Reply with the same blocks in the same order, each containing only its translati
       if (!/[가-힣]/.test(c)) continue;
       const j = (c.charCodeAt(0) - 0xac00) % 28;
       const kind = j === 0 ? "v" : j === 8 ? "l" : "c";
-      const re = new RegExp(`(⟦\\s*${n}\\s*⟧(?:[*_"'”’」』)\\]]|<\\/[A-Za-z]+>)*)([가-힣]+)`, "g");
+      // the placeholder, or the kept word itself when the model wrote it out (not glued to other Hangul), then closing * quotes brackets tags (</x1> too)
+      const lit = String(s.seals[n - 1] || "").trim().replace(/[.*+?^${}()|[\]\\]/g, (m) => "\\" + m);
+      const re = new RegExp(`((?:⟦\\s*${n}\\s*⟧|(?<![가-힣])${lit})(?:[*_"'”’」』)\\]]|<\\/[A-Za-z][A-Za-z0-9]*>)*)([가-힣]+)`, "g");
       out = out.replace(re, (all, head, tail) => {
         let best = null;
         for (const [b, v, edge] of PAIRS) {
