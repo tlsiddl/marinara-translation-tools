@@ -2920,6 +2920,35 @@ Reply with the same blocks in the same order, each containing only its translati
     return out;
   }
 
+  /* [1.10.3] Emphasis the model dropped around a kept Korean word is put back. Only when the source emphasis
+     (<xN>…</xN>) holds just one kept word (with * or quotes around it at most), the translation has no <xN>
+     at all, and that placeholder or the word itself (not glued to other Hangul) appears exactly once. When unsure,
+     nothing is added: a word that appears twice, English emphasis (its words change), or quote-led emphasis
+     when the translation has no markers at all (rebuildUnit already restores dialogue emphasis then). */
+  function restoreKeptEmphasis(got, s) {
+    let out = String(got);
+    const kept = new Set(s.kept || []);
+    const wraps = [...String(s.text || "").matchAll(/<x(\d+)>([^<]*)<\/x\1>/g)];
+    if (!wraps.length) return out;
+    if (!/<\/?x\d+>/.test(out) && wraps.some(([, , inner]) => /^\s*["“«「『]/.test(inner))) return out;
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, (m) => "\\" + m);
+    for (const [, x, inner] of wraps) {
+      if (new RegExp(`<\\/?x${x}>`).test(out)) continue;
+      const m = inner.match(/^([*_"'“‘「『(\[]*)⟦\s*(\d+)\s*⟧([*_"'”’」』)\]]*)$/);
+      if (!m || !kept.has(Number(m[2]))) continue;
+      const word = String(s.seals[Number(m[2]) - 1] || "").trim();
+      if (!word) continue;
+      const core = `(?:⟦\\s*${m[2]}\\s*⟧|(?<![가-힣])${esc(word)})`;
+      const marks = `[*_"'“”‘’「」『』()\\[\\]]*`;
+      const full = m[1] || m[3] ? marks + core + marks : core;
+      if ([...out.matchAll(new RegExp(core, "g"))].length !== 1) continue;
+      const h = out.match(new RegExp(full));
+      if (!h) continue;
+      out = `${out.slice(0, h.index)}<x${x}>${h[0]}</x${x}>${out.slice(h.index + h[0].length)}`;
+    }
+    return out;
+  }
+
   function keepTargetNote(sealed) {
     const rows = [];
     sealed.forEach((s, i) => (s.kept || []).forEach((n) => rows.push(`segment ${i + 1} ⟦${n}⟧ = ${s.seals[n - 1]}${keptFinal(s.seals[n - 1])}`)));
@@ -2929,7 +2958,7 @@ Reply with the same blocks in the same order, each containing only its translati
 
   /** unseal, but a kept Korean run the model wrote out instead of its placeholder is not missing. */
   function unsealKept(got, s) {
-    const u = unseal(fixKeptParticles(got, s), s.seals);
+    const u = unseal(fixKeptParticles(restoreKeptEmphasis(got, s), s), s.seals);
     if (!u.missing || !s.kept || !s.kept.length) return u;
     const out = String(got);
     let back = 0;

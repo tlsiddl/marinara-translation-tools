@@ -72,6 +72,28 @@ check("Korean lost entirely is missing (retried)", seal.unsealKept("그는 곧�
   check("kept word written out instead of its placeholder (not glued to other Hangul)", literal.every(([w, got, want]) => seal.unsealKept(got, one(w)).text === want), literal.map(([w, got]) => seal.unsealKept(got, one(w)).text).join(" | "));
   check("not touched: code placeholder, longer word, 야, spaced", seal.unsealKept("⟦1⟧이라고 ⟦2⟧가지고 ⟦2⟧야 ⟦2⟧ 이라는", one("도")).text === "`x`이라고 도가지고 도야 도 이라는");
 }
+// [1.10.3] emphasis the model dropped around a kept Korean word comes back (invented words only)
+{
+  const sk = (src) => ({ text: src, seals: ["`x`", "도", "박 반장"], kept: [2, 3] });
+  const put = [
+    ["옛말은 도였는데", "It was <x1>⟦2⟧</x1>, then", "옛말은 <x1>도</x1>였는데"],
+    ["옛말은 ⟦2⟧였는데", "It was <x1>⟦2⟧</x1>", "옛말은 <x1>도</x1>였는데"],
+    ["그는 *도*라고 했다", "He said <x1>*⟦2⟧*</x1>", "그는 <x1>*도*</x1>라고 했다"],
+    ["옛말은 도였고 <x2>정말</x2> 그랬다", "It was <x1>⟦2⟧</x1>, <x2>really</x2>", "옛말은 <x1>도</x1>였고 <x2>정말</x2> 그랬다"],
+    ["옛말은 ⟦2⟧이라는 말", "It was <x1>⟦2⟧</x1> word", "옛말은 <x1>도</x1>라는 말"],
+  ];
+  const badPut = put.filter(([got, src, want]) => seal.unsealKept(got, sk(src)).text !== want).map(([got, src]) => seal.unsealKept(got, sk(src)).text);
+  check("dropped emphasis around a kept word is restored (particle fixed too)", badPut.length === 0, badPut.join(" | "));
+  const keep = [
+    ["옛말은 도였고 도는 남았다", "It was <x1>⟦2⟧</x1> and ⟦2⟧ stayed"],
+    ["그는 멈추라고 외쳤다", "He shouted <x1>stop</x1>"],
+    ["미라는 \"도\"라고 썼다", "Mira wrote <x1>\"⟦2⟧\"</x1>"],
+    ["포도였는데", "It was <x1>⟦2⟧</x1>"],
+    ["옛말은 <x1>도</x1>였는데", "It was <x1>⟦2⟧</x1>"],
+  ];
+  const badKeep = keep.filter(([got, src]) => seal.unsealKept(got, sk(src)).text !== got.replace("⟦2⟧", "도")).map(([got, src]) => seal.unsealKept(got, sk(src)).text);
+  check("unsure cases stay as written (twice, English, quote-led, glued, already there)", badKeep.length === 0, badKeep.join(" | "));
+}
 const en = seal.sealKeepTarget("박 반장이 `4711`을 보냈다.", "English");
 check("English target: Hangul not sealed", en.text === "박 반장이 ⟦1⟧을 보냈다." && en.kept.length === 0 && seal.keepTargetNote([en]) === "", JSON.stringify(en));
 
