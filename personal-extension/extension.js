@@ -2953,7 +2953,7 @@ Reply with the same blocks in the same order, each containing only its translati
     const rows = [];
     sealed.forEach((s, i) => (s.kept || []).forEach((n) => rows.push(`segment ${i + 1} ⟦${n}⟧ = ${s.seals[n - 1]}${keptFinal(s.seals[n - 1])}`)));
     if (!rows.length) return "";
-    return `[Korean already in the source]\nEach of these ⟦N⟧ placeholders stands for words that are already written in Korean in the source. Keep the placeholder exactly as written in the matching position. Never translate, romanize, or replace it with a glossary term. Choose Korean particles that fit the word shown.\n${rows.join("\n")}`;
+    return `[Korean already in the source]\nEach of these ⟦N⟧ placeholders stands for words that are already written in Korean in the source. Keep the placeholder exactly as written in the matching position. Never translate, romanize, or replace it with a glossary term. Choose Korean particles that fit the word shown. If the source is talking about the Korean word itself (for example *⟦1⟧* meant …, or the word ⟦1⟧ means …), translate it as a named word — ⟦1⟧라는 말은 … (⟦1⟧이라는 말은 … after a final consonant) — not as part of the sentence.\n${rows.join("\n")}`;
   }
 
   /** unseal, but a kept Korean run the model wrote out instead of its placeholder is not missing. */

@@ -94,6 +94,12 @@ check("Korean lost entirely is missing (retried)", seal.unsealKept("그는 곧�
   const badKeep = keep.filter(([got, src]) => seal.unsealKept(got, sk(src)).text !== got.replace("⟦2⟧", "도")).map(([got, src]) => seal.unsealKept(got, sk(src)).text);
   check("unsure cases stay as written (twice, English, quote-led, glued, already there)", badKeep.length === 0, badKeep.join(" | "));
 }
+// [1.10.4] when the source talks about a kept Korean word itself (*⟦1⟧* meant …), the note asks for 「⟦1⟧라는 말은」
+//  (without it the model read the placeholder as the sentence subject: 「할머니도 그것을 해봤다는 뜻」 instead of 「할머니도라는 말은 …」)
+{
+  const n = seal.keepTargetNote([seal.sealKeepTarget("*할머니도* meant her grandmother had tried it too.", "Korean")]);
+  check("note asks to name a mentioned kept word (⟦1⟧라는 말은 / ⟦1⟧이라는 말은)", n.includes("talking about the Korean word itself") && n.includes("⟦1⟧라는 말은") && n.includes("⟦1⟧이라는 말은") && n.split("talking about").length === 2, n.split("\n")[1]);
+}
 const en = seal.sealKeepTarget("박 반장이 `4711`을 보냈다.", "English");
 check("English target: Hangul not sealed", en.text === "박 반장이 ⟦1⟧을 보냈다." && en.kept.length === 0 && seal.keepTargetNote([en]) === "", JSON.stringify(en));
 
