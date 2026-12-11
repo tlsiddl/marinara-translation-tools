@@ -2881,16 +2881,53 @@ Reply with the same blocks in the same order, each containing only its translati
     return s;
   }
 
+  /* [1.10.2] The model cannot see the word behind a placeholder, so it guessed particles ("도이라는").
+     The note now says whether each kept word ends in a final consonant (받침), and after translation the
+     particle right after a kept placeholder is corrected to match it. */
+  function keptFinal(word) {
+    const c = String(word || "").trim().slice(-1);
+    if (!/[가-힣]/.test(c)) return "";
+    const j = (c.charCodeAt(0) - 0xac00) % 28;
+    return j === 0 ? " (받침 없음: 가/를/는/와/로/라는/예요/였)" : j === 8 ? " (받침 ㄹ: 이/을/은/과/로/이라는/이에요/이었)" : " (받침 있음: 이/을/은/과/으로/이라는/이에요/이었)";
+  }
+
+  /** Fix the particle right after each kept Korean placeholder (also after closing *, quotes, brackets or tags).
+      One-syllable particles followed by more Hangul are a different word and stay; 이야/야 and 아 (two meanings) stay. */
+  function fixKeptParticles(got, s) {
+    const PAIRS = [["이에요", "예요", 1], ["이었", "였", 0], ["이라", "라", 0], ["이란", "란", 1], ["이랑", "랑", 1], ["이나", "나", 1], ["이며", "며", 1], ["이든", "든", 0], ["으로", "로", 0], ["이", "가", 1], ["을", "를", 1], ["은", "는", 1], ["과", "와", 1]];
+    let out = String(got);
+    for (const n of s.kept || []) {
+      const c = String(s.seals[n - 1] || "").trim().slice(-1);
+      if (!/[가-힣]/.test(c)) continue;
+      const j = (c.charCodeAt(0) - 0xac00) % 28;
+      const kind = j === 0 ? "v" : j === 8 ? "l" : "c";
+      const re = new RegExp(`(⟦\\s*${n}\\s*⟧(?:[*_"'”’」』)\\]]|<\\/[A-Za-z]+>)*)([가-힣]+)`, "g");
+      out = out.replace(re, (all, head, tail) => {
+        let best = null;
+        for (const [b, v, edge] of PAIRS) {
+          for (const f of [b, v]) {
+            if (!tail.startsWith(f) || (best && best.f.length >= f.length) || (edge && tail.length > f.length)) continue;
+            best = { f, b, v };
+          }
+        }
+        if (!best) return all;
+        const want = kind === "v" || (kind === "l" && best.b === "으로") ? best.v : best.b;
+        return head + want + tail.slice(best.f.length);
+      });
+    }
+    return out;
+  }
+
   function keepTargetNote(sealed) {
     const rows = [];
-    sealed.forEach((s, i) => (s.kept || []).forEach((n) => rows.push(`segment ${i + 1} ⟦${n}⟧ = ${s.seals[n - 1]}`)));
+    sealed.forEach((s, i) => (s.kept || []).forEach((n) => rows.push(`segment ${i + 1} ⟦${n}⟧ = ${s.seals[n - 1]}${keptFinal(s.seals[n - 1])}`)));
     if (!rows.length) return "";
     return `[Korean already in the source]\nEach of these ⟦N⟧ placeholders stands for words that are already written in Korean in the source. Keep the placeholder exactly as written in the matching position. Never translate, romanize, or replace it with a glossary term. Choose Korean particles that fit the word shown.\n${rows.join("\n")}`;
   }
 
   /** unseal, but a kept Korean run the model wrote out instead of its placeholder is not missing. */
   function unsealKept(got, s) {
-    const u = unseal(got, s.seals);
+    const u = unseal(fixKeptParticles(got, s), s.seals);
     if (!u.missing || !s.kept || !s.kept.length) return u;
     const out = String(got);
     let back = 0;

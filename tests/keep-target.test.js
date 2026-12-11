@@ -45,11 +45,31 @@ ${cut("  function sealKeepTarget(", "  async function translateBatch(")}
   return { sealKeepTarget, keepTargetNote, unsealKept };`)();
 const ko = seal.sealKeepTarget("He sent it to 박 반장 at once, then wrote `4711`.", "Korean");
 check("Korean target: Hangul run sealed after code", ko.text === "He sent it to ⟦2⟧ at once, then wrote ⟦1⟧." && ko.kept.join() === "2", JSON.stringify(ko));
-check("note names the placeholder", seal.keepTargetNote([ko]).endsWith("segment 1 ⟦2⟧ = 박 반장"), seal.keepTargetNote([ko]));
+check("note names the placeholder and its final consonant", seal.keepTargetNote([ko]).endsWith("segment 1 ⟦2⟧ = 박 반장 (받침 있음: 이/을/은/과/으로/이라는/이에요/이었)"), seal.keepTargetNote([ko]));
 const back = seal.unsealKept("그는 곧장 ⟦2⟧에게 보내고 ⟦1⟧라고 적었다.", ko);
 check("restored exactly", back.text === "그는 곧장 박 반장에게 보내고 `4711`라고 적었다." && back.missing === 0, JSON.stringify(back));
 check("Korean written out instead of its placeholder is not missing", seal.unsealKept("그는 곧장 박 반장에게 보내고 ⟦1⟧라고 적었다.", ko).missing === 0);
 check("Korean lost entirely is missing (retried)", seal.unsealKept("그는 곧장 그에게 보내고 ⟦1⟧라고 적었다.", ko).missing === 1);
+// [1.10.2] particle right after a kept placeholder follows the kept word's final consonant (invented words only)
+{
+  const one = (word) => ({ seals: ["`x`", word], kept: [2] });
+  const PAIRS = [["이", "가", " 왔다"], ["을", "를", " 봤다"], ["은", "는", " 웃었다"], ["과", "와", " 갔다"], ["으로", "로", " 갔다"], ["이라는", "라는", " 사람"], ["이라고", "라고", " 했다"], ["이랑", "랑", " 놀았다"], ["이나", "나", " 볼까"], ["이에요", "예요", "."], ["이었다", "였다", "."], ["이며", "며", " 말했다"], ["이든지", "든지", " 좋다"], ["이란", "란", " 말"]];
+  let bad = [];
+  for (const [word, kind] of [["박 반장", "c"], ["도", "v"], ["하늘", "l"]]) {
+    for (const [b, v, rest] of PAIRS) {
+      const right = kind === "v" || (kind === "l" && b === "으로") ? v : b;
+      const wrong = right === b ? v : b;
+      for (const got of [wrong, right]) {
+        const out = seal.unsealKept(`그는 ⟦2⟧${got}${rest}`, one(word)).text;
+        if (out !== `그는 ${word}${right}${rest}`) bad.push(`${word}+${got} → ${out}`);
+      }
+    }
+  }
+  check("particle table: final consonant yes / no / ㄹ × 14 particles", bad.length === 0, bad.slice(0, 4).join(" | "));
+  const wrapped = [["*⟦2⟧*이라는", "*도*라는"], ["\"⟦2⟧\"이라고", "\"도\"라고"], ["(⟦2⟧)을", "(도)를"], ["「⟦2⟧」은", "「도」는"], ["<i>⟦2⟧</i>이", "<i>도</i>가"]];
+  check("particle after closing * / quotes / brackets / tags (emphasis kept)", wrapped.every(([got, want]) => seal.unsealKept(got, one("도")).text === want), wrapped.map(([got]) => seal.unsealKept(got, one("도")).text).join(" "));
+  check("not touched: code placeholder, longer word, 야, spaced", seal.unsealKept("⟦1⟧이라고 ⟦2⟧가지고 ⟦2⟧야 ⟦2⟧ 이라는", one("도")).text === "`x`이라고 도가지고 도야 도 이라는");
+}
 const en = seal.sealKeepTarget("박 반장이 `4711`을 보냈다.", "English");
 check("English target: Hangul not sealed", en.text === "박 반장이 ⟦1⟧을 보냈다." && en.kept.length === 0 && seal.keepTargetNote([en]) === "", JSON.stringify(en));
 
