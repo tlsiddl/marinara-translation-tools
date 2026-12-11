@@ -2865,10 +2865,43 @@ Reply with the same blocks in the same order, each containing only its translati
     return scriptRatio(visibleText(out), lang) < 0.2 && scriptRatio(visibleText(src), lang) < 0.2;
   }
 
+  /* [1.10.1] Korean already written in the source stays exactly as written: when the target is Korean,
+     runs of Hangul are sealed like code (⟦N⟧) and restored after translation. The note at the end of the
+     system prompt tells the model what each placeholder stands for, so it can pick fitting particles. */
+  function sealKeepTarget(text, lang) {
+    const s = seal(text);
+    s.kept = [];
+    const re = langScript(lang);
+    if (!re || !new RegExp(re.source, re.flags.replace(/g/g, "")).test("가")) return s;
+    s.text = s.text.replace(/[가-힣ㄱ-ㅎㅏ-ㅣ]+(?:[ \t]+[가-힣ㄱ-ㅎㅏ-ㅣ]+)*/g, (m) => {
+      s.seals.push(m);
+      s.kept.push(s.seals.length);
+      return `⟦${s.seals.length}⟧`;
+    });
+    return s;
+  }
+
+  function keepTargetNote(sealed) {
+    const rows = [];
+    sealed.forEach((s, i) => (s.kept || []).forEach((n) => rows.push(`segment ${i + 1} ⟦${n}⟧ = ${s.seals[n - 1]}`)));
+    if (!rows.length) return "";
+    return `[Korean already in the source]\nEach of these ⟦N⟧ placeholders stands for words that are already written in Korean in the source. Keep the placeholder exactly as written in the matching position. Never translate, romanize, or replace it with a glossary term. Choose Korean particles that fit the word shown.\n${rows.join("\n")}`;
+  }
+
+  /** unseal, but a kept Korean run the model wrote out instead of its placeholder is not missing. */
+  function unsealKept(got, s) {
+    const u = unseal(got, s.seals);
+    if (!u.missing || !s.kept || !s.kept.length) return u;
+    const out = String(got);
+    let back = 0;
+    for (const n of s.kept) if (!new RegExp(`⟦\\s*${n}\\s*⟧`).test(out) && out.includes(s.seals[n - 1])) back++;
+    return { text: u.text, missing: u.missing - back };
+  }
+
   async function translateBatch(items, { context, signal, chatId, connectionId }) {
-    const sealed = items.map((it) => seal(it.text));
+    const sealed = items.map((it) => sealKeepTarget(it.text, targetLang(chatId)));
     const body = sealed.map((s, i) => `<segment id="${i + 1}">\n${s.text}\n</segment>`).join("\n");
-    const system = await buildSystem(chatId, items.map((i) => stripMarks(i.text)).join("\n"));
+    const system = [await buildSystem(chatId, items.map((i) => stripMarks(i.text)).join("\n")), keepTargetNote(sealed)].filter(Boolean).join("\n\n");
     const user = `${context || ""}<translate>\n${body}\n</translate>`;
     const raw = await llm(system, user, { signal, chatId, connectionId });
     const { map, rest } = extractSegments(raw);
@@ -2880,7 +2913,7 @@ Reply with the same blocks in the same order, each containing only its translati
       if (got === undefined) return;
       // [로컬 수정 1.6.2] a missing </segment> swallowed the next segment: treat as missing (retried)
       if (/<\/?segment\b/i.test(got)) return;
-      const { text, missing } = unseal(got, sealed[i].seals);
+      const { text, missing } = unsealKept(got, sealed[i]);
       if (missing > 0 || suspicious(it.text, text, lang)) return;
       result.set(it.key, text);
     });
@@ -3307,6 +3340,19 @@ Base every line on the material. If the material says nothing about the world, r
   }
 
   /** kind: "glossary" | "speech" | "world" → [{src,dst}] | [{name,style}] | text (the model's own JSON keys are mapped here) */
+  /* [1.10.1] A collected pair is dropped when its "original" is written in the target language, or when the
+     target form already appears in the material and the "original" appears nowhere (a romanization the model
+     made up for a name the story already writes in Korean, e.g. "Oh Silajang" for 오 실장). */
+  function alreadyInTarget(entry, material, lang) {
+    const re = langScript(lang);
+    if (!re) return false;
+    const one = new RegExp(re.source, re.flags.replace(/g/g, ""));
+    const norm = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+    const src = norm(entry.src), dst = norm(entry.dst), text = norm(material);
+    if (one.test(src)) return true;
+    return one.test(dst) && text.includes(dst) && !text.toLowerCase().includes(src.toLowerCase());
+  }
+
   async function scanChat(chatId, kind, signal) {
     if (kind === "world") {
       const material = await collectMaterial(chatId, false);
@@ -3336,7 +3382,8 @@ Base every line on the material. If the material says nothing about the world, r
     if (kind === "glossary") {
       return cleanEntries(data.glossary, ["original", "translation"])
         .map((e) => ({ src: e.original, dst: e.translation }))
-        .filter((e) => e.src.trim() && e.dst.trim());
+        .filter((e) => e.src.trim() && e.dst.trim())
+        .filter((e) => !alreadyInTarget(e, material, targetLang(chatId)));
     }
     const lines = (value) => (Array.isArray(value) ? value : [value])
       .map((line) => String(line ?? "").trim().replace(/^["“]|["”]$/g, ""))
@@ -5043,6 +5090,19 @@ Dialogue the model already wrote (keep as is):
     return pairs;
   }
 
+  /** [1.10.1] Is this term written in the target language's script (and the other side not)? */
+  function writtenInTarget(term, other, targetLanguage) {
+    const l = String(targetLanguage || "").toLowerCase();
+    const re = /korean|한국|조선/.test(l) ? /[가-힣]/
+      : /japan|日本|일본/.test(l) ? /[぀-ヿ]/
+      : /chinese|中文|중국/.test(l) ? /[一-鿿]/
+      : /russian|러시아|рус/.test(l) ? /[Ѐ-ӿ]/
+      : /thai|태국/.test(l) ? /[฀-๿]/
+      : /english|영어/.test(l) ? /[A-Za-z]/
+      : null;
+    return !!re && re.test(term) && !re.test(other);
+  }
+
   function glossarySection(raw, sourceText, targetLanguage) {
     const pairs = parseGlossary(raw);
     if (!pairs.length) return "";
@@ -5051,9 +5111,13 @@ Dialogue the model already wrote (keep as is):
     for (const pair of pairs) {
       const hasLeft = sourceText.includes(pair.left);
       const hasRight = sourceText.includes(pair.right);
-      if (hasLeft && !hasRight) exact.push(`"${pair.left}" → "${pair.right}"`);
-      else if (hasRight && !hasLeft) exact.push(`"${pair.right}" → "${pair.left}"`);
-      else bidirectional.push(`"${pair.left}" ↔ "${pair.right}"`);
+      // [1.10.1] A term the source already writes in the target language stays as written:
+      // a Korean name inside English text is not turned back into the English side.
+      if (hasLeft && !hasRight) {
+        if (!writtenInTarget(pair.left, pair.right, targetLanguage)) exact.push(`"${pair.left}" → "${pair.right}"`);
+      } else if (hasRight && !hasLeft) {
+        if (!writtenInTarget(pair.right, pair.left, targetLanguage)) exact.push(`"${pair.right}" → "${pair.left}"`);
+      } else bidirectional.push(`"${pair.left}" ↔ "${pair.right}"`);
     }
     return MARINARA_TRANSLATION_REFERENCE_RENDERERS.glossary(targetLanguage, exact, bidirectional);
   }
